@@ -99,7 +99,7 @@ test('installed extension runs real debugger scenarios and an explicit local wor
     };
     const report = await request({ url: origin, profile: 'wcag22', scenarios: true });
     assert.equal(report.coverage.engine, `axe-core ${axeVersion}`);
-    assert.equal(report.coverage.rules.length, 41);
+    assert.equal(report.coverage.rules.length, 51);
     assert.ok(!report.issues.some(issue => issue.message.startsWith('Стандартные проверки не выполнены')));
     assert.ok(report.coverage.scenarios.completedPhases.includes('tooltips'));
     assert.ok(report.coverage.scenarios.completedPhases.includes('keyboard'));

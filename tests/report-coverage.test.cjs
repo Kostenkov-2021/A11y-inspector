@@ -45,7 +45,7 @@ test('action confirmations and media observation limitations remain visible with
     mediaObservations: [{ durationMs: 3456, elements: [{}], events: [{ type: 'playing' }], limitation: 'Слышимость и автоматический запуск не подтверждаются' }]
   } } };
   const generator = new ReportGenerator();
-  const context = vm.createContext({ document: { getElementById: () => ({}), addEventListener() {} }, marked: { setOptions() {} }, A11yReportCoverage: coverage });
+  const context = vm.createContext({ document: { getElementById: () => ({}), addEventListener() {} }, marked: { setOptions() {} }, A11yReportCoverage: coverage, ReportGenerator });
   vm.runInContext(fs.readFileSync(path.resolve('accessibility-inspector/popup/report-popup-local.js'), 'utf8'), context);
   const markdown = context.parseReportAsMarkdwon({ ...report, summary: { total: 0, warnings: 0, errors: 0 } });
   for (const output of [generator.generate(report, 'html'), generator.generate(report, 'text'), markdown]) {
@@ -55,7 +55,7 @@ test('action confirmations and media observation limitations remain visible with
 
 test('debugger loss has a Russian explanation in HTML, Markdown and text reports', () => {
   const generator = new ReportGenerator();
-  const context = vm.createContext({ document: { getElementById: () => ({}), addEventListener() {} }, marked: { setOptions() {} }, A11yReportCoverage: coverage });
+  const context = vm.createContext({ document: { getElementById: () => ({}), addEventListener() {} }, marked: { setOptions() {} }, A11yReportCoverage: coverage, ReportGenerator });
   vm.runInContext(fs.readFileSync(path.resolve('accessibility-inspector/popup/report-popup-local.js'), 'utf8'), context);
   for (const [detachReason, reason] of [['target_closed', 'вкладка закрыта'], ['canceled_by_user', 'подключение завершено извне'], ['not_attached', 'подключение отсутствует']]) {
     const report = { url: 'https://example.test', issues: [], summary: { total: 0, errors: 0, warnings: 0 }, coverage: { workflow: {

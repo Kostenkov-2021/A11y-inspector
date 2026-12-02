@@ -309,7 +309,7 @@ function downloadAsHTML(reportData){
 }
 .issues__list__details__code {
     background-color: #f4f4f4;
-    color: #d63384;
+    color: #a61e63;
     padding: 0.8em;
     border-radius: 4px;
     font-family: 'Consolas', monospace;
@@ -337,6 +337,9 @@ function downloadAsHTML(reportData){
 }
 
 .issues__list__details__guide-links a {
+    display: inline-block;
+    min-height: 24px;
+    line-height: 24px;
     color: #174ea6;
 }
 
@@ -468,7 +471,7 @@ select option:checked {
 #report--content--markdown--preview code {
     display: flex;
     background-color: #f4f4f4;
-    color: #d63384;
+    color: #a61e63;
     padding: 0.1rem;
     margin: .2rem;
     border-radius: 4px;
@@ -495,6 +498,10 @@ select option:checked {
     border: .1rem solid;
     margin-left: 1rem;
 }
+    :is(input, select, textarea, button, summary, a):focus-visible {
+        outline: 3px solid #075cb3;
+        outline-offset: 3px;
+    }
     `;
     const script = `
     var isAllIssuesElementsExpanded = true;
@@ -557,7 +564,11 @@ function createGuideLinksElement(issue) {
     links.forEach(link => {
         const item = document.createElement("li");
         const anchor = document.createElement("a");
-        anchor.href = link.url;
+        try {
+            const url = new URL(link.url);
+            if (!['http:', 'https:'].includes(url.protocol)) return;
+            anchor.href = url.href;
+        } catch { return; }
         anchor.target = "_blank";
         anchor.rel = "noopener noreferrer";
         anchor.innerText = link.title;
@@ -599,7 +610,7 @@ function generateIssue(position, issue){
     let summary_container = document.createElement("span");
     summary_container.classList.add("issues__list__details__title");
     let category_span = document.createElement("h3");
-    category_span.innerHTML = "Проблема: " + (position + 1) + " > <strong>Категория</strong>: " + translateCategory(cnt_category);
+    category_span.textContent = "Проблема: " + (position + 1) + " > Категория: " + translateCategory(cnt_category);
     let span_issue_type = document.createElement("span");
     span_issue_type.innerText = translateIssueType(cnt_type);
     summary_container.appendChild(category_span);
@@ -750,7 +761,11 @@ function checkIsAllExpandedElements(elements){
 
 function init(reportData){
     summaryUrl.innerText = reportData.url;
-    summaryUrl.setAttribute("href", reportData.url);
+    summaryUrl.removeAttribute('href');
+    try {
+        const url = new URL(reportData.url);
+        if (['http:', 'https:'].includes(url.protocol)) summaryUrl.href = url.href;
+    } catch {}
     summaryDatetime.innerText = (new Date(reportData.timestamp)).toLocaleString('ru-RU');
     summaryTotalIssues.innerText = reportData.summary.total;
     summaryWarnings.innerText = reportData.summary.warnings;
@@ -869,7 +884,7 @@ function translateContrastScore(score) {
 </head>
 <body id="popup-body-report">
         <header class="summary">
-            <h2 class="sumarry__title">Общее</h1>
+            <h2 class="sumarry__title">Общее</h2>
             <div class="about__list">
                 <div class="about__list_item">
                     <strong>Сайт: </strong>
@@ -1010,67 +1025,54 @@ marked.setOptions({
 });
 
 
-function parseReportAsMarkdwon(reportData){
-    let _report = "# Отчёт о доступности сайта\n";
-    _report += "## Сводка\n\n";
-    _report += "**Сайт:** " + reportData.url + "\n";
-    _report += "**Время:** " + reportData.timestamp + "\n";
-    _report += "**Всего проблем:** " + reportData.summary.total + "\n";
-    _report += "**Предупреждений:** " + reportData.summary.warnings + "\n";
-    _report += "**Ошибок:** " + reportData.summary.errors + "\n\n";
-    if (reportData.coverage) _report += A11yReportCoverage.describe(reportData.coverage) + '\n\n';
-    _report += "## Детализация ошибок \n";
-    reportData.issues.forEach((item, i) => {
-        _report += "### **Проблема:** " + (i + 1) + "\n\n";
-        _report += "**Тип:** " + translateIssueType(item.type) + "\n";
-        _report += "**Категория:** " + translateCategory(item.category) + "\n"
-        _report += "**Сообщение:** " + item.message + "\n";
-        _report += item.selector ? "**Селектор:** " + item.selector + "\n" : "";
-        _report += item.element ? formatElementMarkdown(item.element) : "";
-        if (item.category === "contrast" && item.details?.suggestions){
-            if (item.details['Результат']) _report += "**Результат:** " + item.details['Результат'] + "\n";
-            _report += "#### Параметры контраста\n\n";
-            _report += "**Оценка:** " + translateContrastScore(item.details.suggestions.score) + "\n";
-            _report += "**Улучшение:** " + translateImprovement(item.details.suggestions.improvement) + "\n\n"
-            _report += "##### Информация о фоне\n\n"
-            _report += "**Цвет фона:** " + item.details.backgroundColor + "\n";
-            _report += "**Размер шрифта:** " + item.details.fontSize + "\n";
-            _report += "**Насыщенность шрифта:** " + item.details.fontWeight + "\n";
-            _report += "**Контраст:** " + item.details.ratio + "\n";
-            _report += "**Требуемый контраст:** " + item.details.requiredRatio + "\n";
-            _report += "**Цвет текста:** " + item.details.textColor + "\n";
-            _report += "##### Текущий цвет\n\n";
-            _report += "**Цвет:**\n";
-            _report += " - **RGB:** " + item.details.suggestions.current + "\n";
-            _report += " - **HEX:** " + item.details.suggestions.currentHex + "\n\n";
-            _report += "**Контраст:** " + item.details.suggestions.currentRatio + "\n";
-            _report += "##### Рекомендации\n\n";
-            _report += "**Предлагаемый цвет:** \n";
-            _report += " - **RGB:** " + item.details.suggestions.suggested + "\n";
-            _report += " - **HEX:** " + item.details.suggestions.suggestedHex + "\n\n";
-            _report += "**Контраст:** " + item.details.suggestions.suggestedRatio + "\n";
-        } else if (item.details) {
-            _report += formatDetailsMarkdown(item.details);
-        }
-        _report += formatGuideLinksMarkdown(item);
-        _report += "\n------------\n";
-    });
+function parseReportAsMarkdwon(reportData) {
+    return new ReportGenerator().generateMarkdown(reportData);
+}
 
-    return _report;
+// Marked compiles Markdown; it does not sanitize its HTML output.
+function renderMarkdownPreview(preview, markdown) {
+    const template = document.createElement('template');
+    template.innerHTML = marked.parse(markdown);
+    const allowed = new Set(['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'P', 'PRE', 'CODE', 'STRONG', 'EM', 'DEL', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'HR', 'BR', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD', 'A']);
+    const copy = node => {
+        if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.textContent);
+        if (node.nodeType !== Node.ELEMENT_NODE) return document.createTextNode('');
+        if (!allowed.has(node.tagName)) return document.createTextNode(node.tagName === 'IMG' ? node.getAttribute('alt') || '' : '');
+        const element = document.createElement(node.tagName.toLowerCase());
+        if (node.tagName === 'A') {
+            try {
+                const url = new URL(node.getAttribute('href'));
+                if (url.protocol === 'https:' || url.protocol === 'http:') {
+                    element.href = url.href;
+                    element.target = '_blank';
+                    element.rel = 'noopener noreferrer';
+                }
+            } catch {}
+        }
+        for (const child of node.childNodes) element.append(copy(child));
+        return element;
+    };
+    const fragment = document.createDocumentFragment();
+    for (const child of template.content.childNodes) fragment.append(copy(child));
+    preview.replaceChildren(fragment);
 }
 
 
 function showInMarkdownFormat(reportData){
     _currentReportAsMarkdown = parseReportAsMarkdwon(reportData);
     const preview = document.getElementById("report--content--markdown--preview");
-    const htmlText = marked.parse(_currentReportAsMarkdown);
-    preview.innerHTML = htmlText;
+    renderMarkdownPreview(preview, _currentReportAsMarkdown);
 }
 
 document.addEventListener('DOMContentLoaded', function() {
     
     chrome.storage.local.get("currentReport", (result) => {
         currentReport = prepareReportForStandalone(result.currentReport);
+        if (!currentReport || !Array.isArray(currentReport.issues)) {
+            document.getElementById('report--content--html').textContent = 'Нет данных отчёта. Запустите проверку из popup расширения.';
+            downloadAsFormat.disabled = true;
+            return;
+        }
         init(currentReport);
         showInJsonFormat(currentReport);
         showInMarkdownFormat(currentReport);

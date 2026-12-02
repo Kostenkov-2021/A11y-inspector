@@ -14,7 +14,9 @@
     'html-has-lang', 'html-lang-valid', 'html-xml-lang-mismatch',
     'image-alt', 'input-image-alt', 'label', 'label-content-name-mismatch',
     'link-name', 'object-alt', 'select-name', 'svg-img-alt',
-    'table-fake-caption', 'td-has-header', 'td-headers-attr',
+    'area-alt', 'input-button-name', 'role-img-alt', 'summary-name',
+    'definition-list', 'dlitem', 'list', 'listitem', 'nested-interactive',
+    'meta-viewport', 'table-fake-caption', 'td-has-header', 'td-headers-attr',
     'th-has-data-cells', 'valid-lang', 'target-size'
   ];
 
@@ -22,6 +24,8 @@
     const tags = result.tags || [];
     if (result.id === 'target-size') return 'interactive';
     if (result.id === 'label-content-name-mismatch') return 'label-in-name';
+    if (result.id === 'meta-viewport') return 'text-resize';
+    if (tags.includes('cat.structure')) return 'semantics';
     if (tags.includes('cat.language')) return result.id === 'valid-lang' ? 'language-parts' : 'language';
     if (tags.includes('cat.tables')) return 'semantics';
     if (tags.includes('cat.forms')) return 'forms';

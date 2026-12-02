@@ -54,7 +54,11 @@ function createGuideLinksElement(issue) {
     links.forEach(link => {
         const item = document.createElement("li");
         const anchor = document.createElement("a");
-        anchor.href = link.url;
+        try {
+            const url = new URL(link.url);
+            if (!['http:', 'https:'].includes(url.protocol)) return;
+            anchor.href = url.href;
+        } catch { return; }
         anchor.target = "_blank";
         anchor.rel = "noopener noreferrer";
         anchor.innerText = link.title;
@@ -240,7 +244,7 @@ function generateIssue(position, issue){
     let summary_container = document.createElement("span");
     summary_container.classList.add("issues__list__details__title");
     let category_span = document.createElement("h3");
-    category_span.innerHTML = "Проблема: " + (position + 1) + " > <strong>Категория</strong>: " + translateCategory(cnt_category);
+    category_span.textContent = "Проблема: " + (position + 1) + " > Категория: " + translateCategory(cnt_category);
     let span_issue_type = document.createElement("span");
     span_issue_type.innerText = translateIssueType(cnt_type);
     summary_container.appendChild(category_span);
@@ -391,7 +395,11 @@ function checkIsAllExpandedElements(elements){
 
 function init(reportData){
     summaryUrl.innerText = reportData.url;
-    summaryUrl.setAttribute("href", reportData.url);
+    summaryUrl.removeAttribute('href');
+    try {
+        const url = new URL(reportData.url);
+        if (['http:', 'https:'].includes(url.protocol)) summaryUrl.href = url.href;
+    } catch {}
     summaryDatetime.innerText = (new Date(reportData.timestamp)).toLocaleString('ru-RU');
     summaryTotalIssues.innerText = reportData.summary.total;
     summaryWarnings.innerText = reportData.summary.warnings;

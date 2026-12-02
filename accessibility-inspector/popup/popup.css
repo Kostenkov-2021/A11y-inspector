@@ -4,17 +4,17 @@
   --muted-surface: #f3f4f6;
   --border: rgba(15,15,20,0.06);
   --shadow-1: 0 6px 18px rgba(18,20,24,0.06);
-  --primary: #0a84ff;
-  --primary-press: #0767d1;
+  --primary: #075cb3;
+  --primary-press: #064b93;
   --text: #11121a;
   --muted: #667085;
-  --success: #16a34a;
-  --error: #ef4444;
+  --success: #116b32;
+  --error: #b42318;
   --warn: #f59e0b;
 }
 
 body{
-  width: 450px;
+  width: min(450px, 100vw);
   min-height: 300px;
   margin: 0;
   padding: 18px;
@@ -68,7 +68,7 @@ input, select{
   padding:10px 12px;
   border-radius:12px;
   background: linear-gradient(180deg, #ffffff 0%, #fafbff 100%);
-  border: 1px solid rgba(15,15,20,0.08);
+  border: 1px solid #667085;
   box-shadow:
       inset 0 1px 2px rgba(0,0,0,0.03),
       inset 0 0 0 1000px rgba(255,255,255,0.02);
@@ -265,7 +265,7 @@ details { margin: 12px 0; }
 }
 
   @media (max-width:500px){
-  body{ width:420px; padding:14px; }
+  body{ width:min(420px, 100vw); padding:14px; }
   .report-content{ font-size:12px; }
 }
 
@@ -274,4 +274,9 @@ details { margin: 12px 0; }
   flex-direction: row;
   justify-content: space-between;
   margin-bottom: 1rem;
+}
+
+:is(input, select, textarea, button, summary, a):focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 3px;
 }

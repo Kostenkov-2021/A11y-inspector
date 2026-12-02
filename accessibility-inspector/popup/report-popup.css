@@ -105,7 +105,7 @@ body{
 }
 .issues__list__details__code {
     background-color: #f4f4f4;
-    color: #d63384;
+    color: #a61e63;
     padding: 0.8em;
     border-radius: 4px;
     font-family: 'Consolas', monospace;
@@ -135,6 +135,9 @@ body{
 }
 
 .issues__list__details__guide-links a {
+    display: inline-block;
+    min-height: 24px;
+    line-height: 24px;
     color: #174ea6;
 }
 
@@ -266,7 +269,7 @@ select option:checked {
 #report--content--markdown--preview code {
     display: flex;
     background-color: #f4f4f4;
-    color: #d63384;
+    color: #a61e63;
     padding: 0.1rem;
     margin: .2rem;
     border-radius: 4px;
@@ -292,4 +295,9 @@ select option:checked {
     height: 1rem;
     border: .1rem solid;
     margin-left: 1rem;
+}
+
+:is(input, select, textarea, button, summary, a):focus-visible {
+    outline: 3px solid #075cb3;
+    outline-offset: 3px;
 }

@@ -41,10 +41,7 @@ const A11yRules = {
         if (input.closest('label')) return false;
         
         // Check for associated label
-        if (input.id) {
-          const label = document.querySelector(`label[for="${input.id}"]`);
-          if (label) return false;
-        }
+        if (input.labels?.length) return false;
         
         // Check for aria-label or aria-labelledby
         if (input.hasAttribute('aria-label') || input.hasAttribute('aria-labelledby')) {
@@ -321,6 +318,8 @@ const A11yRuleUtils = {
       
     } catch (error) {
       console.error('Error running accessibility checks:', error);
+      issues.push({ type: 'warning', outcome: 'incomplete', category: 'system',
+        message: 'Не выполнены резервные проверки доступности', details: { 'Причина': error.message } });
     }
     
     return issues;

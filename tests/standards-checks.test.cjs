@@ -108,7 +108,92 @@ test('missing names, invalid language and required ARIA states produce Russian f
     assert.equal(issue.outcome, 'violation');
     assert.match(issue.message, /[А-Яа-яЁё]/);
     assert.ok(issue.details['Стандарты'].includes('ГОСТ Р 52872-2019'));
-    assert.equal(result.coverage.rules.length, 41);
+    assert.equal(result.coverage.rules.length, 51);
+  });
+});
+
+test('contrast measures direct rendered text and exempts inactive controls', async () => {
+  await withPage(`
+    <div id="container" style="color:white;background:white"><span id="good" style="color:black">Readable</span></div>
+    <div id="hidden-text" style="color:white;background:white"><span hidden>Hidden text</span></div>
+    <button id="disabled" disabled style="color:white;background:white"><span>Inactive</span></button>
+    <fieldset disabled><button id="fieldset-button" style="color:white;background:white">Inactive</button></fieldset>
+    <div role="button" aria-disabled="true" style="color:white;background:white"><span>Inactive</span></div>
+    <p id="bad" style="color:white;background:white">Visible low contrast</p>
+    <p id="mixed" style="color:white;background:white">Low contrast <span style="color:black">Readable child</span></p>
+    <p id="aria-hidden" aria-hidden="true" style="color:white;background:white">Still visible</p>
+  `, async page => {
+    const issues = await page.evaluate(() => checkColorContrast());
+    assert.deepEqual(issues.filter(issue => issue.outcome === 'violation').map(issue => issue.selector).sort(), ['#aria-hidden', '#bad', '#mixed']);
+  });
+});
+
+test('large bold text uses 14 points exactly and AAA suggestions meet the selected threshold', async () => {
+  await withPage('<p id="aaa" style="color:rgb(100,100,100);background:white">AAA text</p>', async page => {
+    const result = await page.evaluate(() => ({
+      below: getRequiredContrastRatio(18.66, 700), at: getRequiredContrastRatio(14 * 96 / 72, 700),
+      scoreBelow: ColorUtils.getContrastScore(3.5, 18.66, 700),
+      scoreAt: ColorUtils.getContrastScore(3.5, 14 * 96 / 72, 700),
+      issue: checkColorContrast('AAA').find(issue => issue.selector === '#aaa')
+    }));
+    assert.equal(result.below, 4.5);
+    assert.equal(result.at, 3);
+    assert.equal(result.scoreBelow, 'Fail');
+    assert.equal(result.scoreAt, 'AA');
+    assert.equal(result.issue.details.requiredRatio, 7);
+    assert.ok(result.issue.details.suggestions.suggestedRatio >= 7);
+  });
+});
+
+test('structural rules detect malformed lists and accept valid HTML lists', async () => {
+  await withPage(`
+    <ul id="bad-list"><div>Item</div></ul><li id="orphan">Orphan</li>
+    <dl id="bad-dl"><p>Item</p></dl><dt id="orphan-term">Orphan term</dt>
+    <ul id="good-list"><li>Item</li></ul><dl id="good-dl"><dt>Term</dt><dd>Definition</dd></dl>
+  `, async page => {
+    const result = await page.evaluate(() => A11yStandardsChecks.run());
+    for (const [rule, selector] of [['list', '#bad-list'], ['listitem', '#orphan'], ['definition-list', '#bad-dl'], ['dlitem', '#orphan-term']]) {
+      const issues = forRule(result, rule);
+      assert.ok(issues.some(issue => issue.selector.includes(selector)), rule);
+      assert.ok(!issues.some(issue => /#good-/.test(issue.selector)), rule);
+      assert.ok(issues.every(issue => issue.details.criterion === '1.3.1' && issue.category === 'semantics'));
+    }
+  });
+});
+
+test('additional name and nesting rules cover native inputs, summaries and role images', async () => {
+  await withPage(`
+    <input id="bad-input" type="button" value=""><input id="good-input" type="button" value="Action">
+    <div id="bad-image" role="img"></div><div id="good-image" role="img" aria-label="Chart"></div>
+    <details><summary id="bad-summary"></summary>Details</details>
+    <details><summary id="good-summary">Details</summary>Content</details>
+    <div id="bad-nested" role="button" tabindex="0">Action <a href="/other">Link</a></div>
+    <button id="good-button"><span>Action</span></button>
+  `, async page => {
+    const result = await page.evaluate(() => A11yStandardsChecks.run());
+    for (const [rule, selector] of [['input-button-name', '#bad-input'], ['role-img-alt', '#bad-image'], ['summary-name', '#bad-summary'], ['nested-interactive', '#bad-nested']]) {
+      assert.ok(forRule(result, rule).some(issue => issue.selector.includes(selector)), rule);
+      assert.ok(!forRule(result, rule).some(issue => /#good-/.test(issue.selector)), rule);
+    }
+  });
+});
+
+test('image map links need names and viewport restrictions are checked', async () => {
+  await withPage(`
+    <img alt="Map" usemap="#map" width="100" height="100" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==">
+    <map name="map"><area id="bad-area" shape="rect" coords="0,0,40,40" href="/bad"><area id="good-area" shape="rect" coords="50,50,90,90" href="/good" alt="Destination"></map>
+  `, async page => {
+    await page.evaluate(() => {
+      const meta = document.createElement('meta');
+      meta.name = 'viewport'; meta.content = 'width=device-width, user-scalable=no'; document.head.append(meta);
+    });
+    let result = await page.evaluate(() => A11yStandardsChecks.run());
+    assert.ok(forRule(result, 'area-alt').some(issue => issue.selector.includes('#bad-area')));
+    assert.ok(!forRule(result, 'area-alt').some(issue => issue.selector.includes('#good-area')));
+    assert.ok(forRule(result, 'meta-viewport').some(issue => issue.details.criterion === '1.4.4'));
+    await page.evaluate(() => document.querySelector('meta[name="viewport"]').content = 'width=device-width, initial-scale=1');
+    result = await page.evaluate(() => A11yStandardsChecks.run());
+    assert.equal(forRule(result, 'meta-viewport').length, 0);
   });
 });
 
@@ -211,6 +296,38 @@ test('integrated audit preserves coverage and reports engine failures explicitly
     const report = await page.evaluate(() => runA11yChecks());
     assert.ok(report.issues.some(issue => issue.category === 'system' && issue.message.includes('не выполнены')));
   }, { withoutEngine: true });
+});
+
+test('individual check failures remain diagnostic and text spacing always removes only its own style', async () => {
+  await withPage('<style id="a11y-inspector-text-spacing-test">body { color: black; }</style><main><h1>Title</h1></main>', async page => {
+    const result = await page.evaluate(async () => {
+      const original = getOverflowingTextSpacingElements;
+      let count = 0;
+      getOverflowingTextSpacingElements = () => { if (++count === 2) throw new Error('Spacing failed'); return new Map(); };
+      try {
+        const report = await runA11yChecks();
+        return { report, styles: document.querySelectorAll('style').length,
+          originalStyle: document.getElementById('a11y-inspector-text-spacing-test')?.textContent };
+      } finally { getOverflowingTextSpacingElements = original; }
+    });
+    assert.equal(result.styles, 1);
+    assert.ok(result.originalStyle.includes('color: black'));
+    assert.equal(result.report.coverage.status, 'incomplete');
+    assert.ok(result.report.issues.some(issue => issue.category === 'system' && issue.details['Причина'] === 'Spacing failed'));
+  });
+});
+
+test('fallback label checks accept quoted IDs and wrapping labels without invalid CSS selectors', async () => {
+  await withPage('<main><h1>Title</h1><label id="caption">Name</label><input id="field" type="text"><label>Other<input id="wrapped" type="email"></label></main>', async page => {
+    const output = await page.evaluate(() => {
+      const input = document.getElementById('field');
+      input.id = 'quoted"id';
+      document.getElementById('caption').htmlFor = input.id;
+      return { missing: A11yRules.forms.missingLabel.check(input), basic: runBasicChecks() };
+    });
+    assert.equal(output.missing, false);
+    assert.ok(!output.basic.some(issue => issue.category === 'forms' || issue.category === 'system'));
+  });
 });
 
 test('legacy quantity limits survive normalization and make the audit coverage incomplete', async () => {

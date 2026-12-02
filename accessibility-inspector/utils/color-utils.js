@@ -59,7 +59,7 @@ static rgbToHex(r, g, b) {
    * @returns {string} Contrast score (AAA, AA, Fail)
    */
   static getContrastScore(ratio, fontSize = 16, fontWeight = 400) {
-    const isLargeText = fontSize >= 24 || (fontSize >= 18.66 && fontWeight >= 700);
+    const isLargeText = fontSize >= 24 || (fontSize >= 14 * 96 / 72 && fontWeight >= 700);
     const aaThreshold = isLargeText ? 3 : 4.5;
     const aaaThreshold = isLargeText ? 4.5 : 7;
 
@@ -327,8 +327,9 @@ static rgbToHex(r, g, b) {
     const bgRgb = this.parseColor(backgroundColor);
     const bgLuminance = this.getLuminance(bgRgb);
     
-    // Choose black or white text based on background luminance
-    return bgLuminance > 0.5 ? '#000000' : '#FFFFFF';
+    const blackContrast = (bgLuminance + 0.05) / 0.05;
+    const whiteContrast = 1.05 / (bgLuminance + 0.05);
+    return blackContrast >= whiteContrast ? '#000000' : '#FFFFFF';
   }
 
   /**

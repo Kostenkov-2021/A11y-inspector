@@ -3,12 +3,44 @@ const { test } = require('node:test');
 const results = require('../accessibility-inspector/utils/audit-results.js');
 const workflow = require('../accessibility-inspector/utils/workflow-runner.js');
 
+test('invalid saved profile names cannot select inherited object properties', () => {
+  for (const profile of ['__proto__', 'constructor', 'toString', 'unknown']) {
+    const output = results.normalize({ profile, issues: [{ outcome: 'violation', details: { criterion: '4.1.2' } }] });
+    assert.equal(output.profile, 'combined');
+    assert.equal(output.issues.length, 1);
+  }
+});
+
 const report = { issues: [
   { type: 'error', category: 'syntax', details: { criterion: '4.1.1' } },
   { outcome: 'violation', details: { criterion: '2.5.8' } },
   { outcome: 'incomplete', details: { criterion: '2.4.13' } },
   { type: 'warning', message: 'Эвристическое замечание' }
 ] };
+
+test('level AA excludes all AAA criteria from findings and rule coverage', () => {
+  const criteria = ['1.2.6', '1.3.6', '2.1.3', '2.5.5', '3.1.5', '3.3.5'];
+  const input = { issues: criteria.map(criterion => ({ outcome: 'violation', details: { criterion } })),
+    coverage: { rules: ['enhanced'], ruleCriteria: { enhanced: ['2.1.3'] }, passedRules: ['enhanced'] } };
+  const aa = results.normalize(input, { level: 'AA' });
+  assert.equal(aa.issues.length, 0);
+  assert.equal(aa.coverage.results[0].outcome, 'not-tested');
+  const aaa = results.normalize(input, { level: 'AAA' });
+  assert.equal(aaa.issues.length, criteria.length);
+  assert.equal(aaa.coverage.results[0].outcome, 'passed');
+});
+
+test('primary criterion follows the selected profile and remaining level criteria', () => {
+  const input = { issues: [
+    { outcome: 'violation', details: { criterion: '4.1.1', 'Критерии WCAG': ['4.1.1', '4.1.2'] } },
+    { outcome: 'incomplete', details: { 'Критерии WCAG': ['2.1.3', '2.1.1'] } }
+  ] };
+  const output = results.normalize(input, { profile: 'wcag22' });
+  assert.deepEqual(output.issues.map(issue => issue.details.criterion), ['4.1.2', '2.1.1']);
+  assert.deepEqual(output.issues[0].details['Критерии WCAG'], ['4.1.2']);
+  assert.deepEqual(output.issues[1].details['Стандарты'], ['WCAG 2.2']);
+  assert.deepEqual(results.normalize(output), output);
+});
 
 test('profiles separate obsolete WCAG parsing, WCAG 2.2 additions and AAA', () => {
   const wcag = results.normalize(report, { profile: 'wcag22' });

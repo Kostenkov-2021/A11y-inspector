@@ -65,6 +65,11 @@ initializeDependencies();
  */
 const a11yScanLimits = new Map();
 
+function createCheckFailure(check, error) {
+  return { type: 'warning', outcome: 'incomplete', category: 'system',
+    message: 'Проверка завершилась с ошибкой', details: { 'Проверка': check, 'Причина': error.message } };
+}
+
 function limitCheckItems(items, limit, label) {
   const previous = a11yScanLimits.get(label);
   a11yScanLimits.set(label, { ...previous, id: label, label, limit, total: Math.max(items.length, previous?.total || 0),
@@ -239,7 +244,7 @@ function runBasicChecks() {
     // Check form labels
     const inputs = document.querySelectorAll('input[type="text"], input[type="email"], input[type="password"], textarea');
     inputs.forEach(input => {
-      if (!input.id || !document.querySelector(`label[for="${input.id}"]`)) {
+      if (!input.labels?.length) {
         issues.push({
           type: 'warning',
           category: 'forms',
@@ -310,6 +315,7 @@ function checkPageTitle() {
     }
   } catch (error) {
     console.error('Ошибка проверки заголовка страницы:', error);
+    issues.push(createCheckFailure('Ошибка проверки заголовка страницы', error));
   }
 
   return issues;
@@ -357,6 +363,7 @@ function checkAutocompletePurpose() {
     });
   } catch (error) {
     console.error('Ошибка проверки autocomplete:', error);
+    issues.push(createCheckFailure('Ошибка проверки autocomplete', error));
   }
 
   return issues;
@@ -566,6 +573,7 @@ function checkFormErrorAssistance() {
     issues.push(...globalErrorIssues);
   } catch (error) {
     console.error('Ошибка проверки помощи при вводе:', error);
+    issues.push(createCheckFailure('Ошибка проверки помощи при вводе', error));
   }
 
   return issues;
@@ -743,7 +751,7 @@ function checkColorContrast(level = 'AA') {
     const textElements = limitCheckItems(getTextElements(), 1000, 'Текстовые элементы контраста');
 
     textElements.forEach(element => {
-      const contrastResult = getContrastRatioForElement(element);
+      const contrastResult = getContrastRatioForElement(element, level);
 
       if (contrastResult?.incomplete) {
         issues.push({
@@ -776,6 +784,7 @@ function checkColorContrast(level = 'AA') {
     });
   } catch (error) {
     console.error('Ошибка проверки контраста:', error);
+    issues.push(createCheckFailure('Ошибка проверки контраста', error));
   }
 
   return issues;
@@ -823,6 +832,7 @@ function checkNonTextContrast() {
     });
   } catch (error) {
     console.error('Ошибка проверки контрастности нетекстовой информации:', error);
+    issues.push(createCheckFailure('Ошибка проверки контрастности нетекстовой информации', error));
   }
 
   return issues;
@@ -963,12 +973,11 @@ function getLowContrastGraphicIssue(element, requiredRatio) {
  */
 function checkTextSpacingResilience() {
   const issues = [];
-  const styleId = 'a11y-inspector-text-spacing-test';
+  let style;
 
   try {
     const before = getOverflowingTextSpacingElements();
-    const style = document.createElement('style');
-    style.id = styleId;
+    style = document.createElement('style');
     style.textContent = `
       * {
         line-height: 1.5 !important;
@@ -1002,9 +1011,10 @@ function checkTextSpacingResilience() {
       });
     });
   } catch (error) {
-    const existingStyle = document.getElementById(styleId);
-    if (existingStyle) existingStyle.remove();
     console.error('Ошибка проверки интервалов текста:', error);
+    issues.push(createCheckFailure('Ошибка проверки интервалов текста', error));
+  } finally {
+    style?.remove();
   }
 
   return issues;
@@ -1059,6 +1069,7 @@ function checkHoverFocusContent() {
     triggerIssues.forEach(issue => addUniqueIssue(issues, seen, issue));
   } catch (error) {
     console.error('Ошибка проверки контента при наведении/фокусе:', error);
+    issues.push(createCheckFailure('Ошибка проверки контента при наведении/фокусе', error));
   }
 
   return issues;
@@ -1340,6 +1351,7 @@ function checkFocusOrder() {
     });
   } catch (error) {
     console.error('Ошибка проверки порядка фокуса:', error);
+    issues.push(createCheckFailure('Ошибка проверки порядка фокуса', error));
   }
 
   return issues;
@@ -1500,6 +1512,7 @@ function checkKeyboardTraps() {
     }
   } catch (error) {
     console.error('Ошибка проверки клавиатурных ловушек:', error);
+    issues.push(createCheckFailure('Ошибка проверки клавиатурных ловушек', error));
   }
 
   return issues;
@@ -1749,6 +1762,7 @@ function checkLabelInName() {
     });
   } catch (error) {
     console.error('Ошибка проверки метки в названии:', error);
+    issues.push(createCheckFailure('Ошибка проверки метки в названии', error));
   }
 
   return issues;
@@ -1874,6 +1888,7 @@ function checkStatusMessages() {
     // Unannounced status candidates require an observed change, collected by the scenario module.
   } catch (error) {
     console.error('Ошибка проверки статусных сообщений:', error);
+    issues.push(createCheckFailure('Ошибка проверки статусных сообщений', error));
   }
 
   return issues;
@@ -2026,6 +2041,7 @@ function checkSyntaxIntegrity() {
     findBrokenHtmlIdReferences().forEach(issue => addUniqueIssue(issues, seen, issue));
   } catch (error) {
     console.error('Ошибка проверки синтаксиса DOM:', error);
+    issues.push(createCheckFailure('Ошибка проверки синтаксиса DOM', error));
   }
 
   return issues;
@@ -2291,6 +2307,7 @@ function checkAriaCurrentForActiveItems() {
     });
   } catch (error) {
     console.error('Ошибка проверки aria-current:', error);
+    issues.push(createCheckFailure('Ошибка проверки aria-current', error));
   }
 
   return issues;
@@ -2377,19 +2394,26 @@ function getTextElements() {
   const elements = [];
 
   try {
-    // Simple and efficient implementation
-    const allElements = document.body.getElementsByTagName('*');
-
-    for (let i = 0; i < allElements.length; i++) {
-      const element = allElements[i];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const seen = new Set();
+    const range = document.createRange();
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (!node.textContent.trim()) continue;
+      const element = node.parentElement;
+      if (!element || seen.has(element)) continue;
 
       // Skip hidden elements
       if (!isElementVisible(element)) continue;
 
-      // Check if element contains text
-      const text = element.textContent || element.innerText || '';
-      if (text.trim().length > 0) {
+      // SC 1.4.3/1.4.6 exempt inactive controls. Measure only text painted
+      // by this element, not descendants with their own foreground/background.
+      if (element.closest('script, style, template, noscript, button:disabled, input:disabled, select:disabled, textarea:disabled, option:disabled, [aria-disabled="true"]')) continue;
+
+      range.selectNodeContents(node);
+      if (Array.from(range.getClientRects()).some(rect => rect.width > 0 && rect.height > 0)) {
         elements.push(element);
+        seen.add(element);
       }
 
       // Limit for very large pages
@@ -2397,6 +2421,7 @@ function getTextElements() {
     }
   } catch (error) {
     console.error('Ошибка получения текстовых элементов:', error);
+    throw error;
   }
 
   const selected = limitCheckItems(elements, 1500, 'Выборка видимого текста');
@@ -2433,7 +2458,7 @@ function isElementVisible(element) {
  * Calculate contrast ratio for a specific element
  * @param {Element} element - DOM element to check
  */
-function getContrastRatioForElement(element) {
+function getContrastRatioForElement(element, level = 'AA') {
   try {
     const style = window.getComputedStyle(element);
     const textColor = style.color;
@@ -2455,7 +2480,7 @@ function getContrastRatioForElement(element) {
     const suggestions = ColorUtils.suggestContrastImprovements(
       surface.textColor,
       backgroundColor,
-      requiredAARatio
+      level === 'AAA' ? requiredAAARatio : requiredAARatio
     );
 
     return {
@@ -2568,7 +2593,7 @@ function getRequiredContrastRatio(fontSize, fontWeight) {
   // - Standard text: 4.5:1 (AA), 7:1 (AAA)
   // - Large text: 3:1 (AA), 4.5:1 (AAA)
 
-  const isLargeText = fontSize >= 24 || (fontSize >= 18.66 && fontWeight >= 700);
+  const isLargeText = fontSize >= 24 || (fontSize >= 14 * 96 / 72 && fontWeight >= 700);
   return isLargeText ? 3 : 4.5;
 }
 
@@ -2596,6 +2621,7 @@ function checkAriaAttributes() {
 
   } catch (error) {
     console.error('Ошибка проверки ARIA:', error);
+    issues.push(createCheckFailure('Ошибка проверки ARIA', error));
   }
 
   return issues;
@@ -2672,6 +2698,7 @@ function checkKeyboardNavigation() {
 
   } catch (error) {
     console.error('Ошибка проверки клавиатурной навигации:', error);
+    issues.push(createCheckFailure('Ошибка проверки клавиатурной навигации', error));
   }
 
   return issues;
@@ -2714,6 +2741,7 @@ function checkSemanticMarkup() {
 
   } catch (error) {
     console.error('Ошибка проверки семантической разметки:', error);
+    issues.push(createCheckFailure('Ошибка проверки семантической разметки', error));
   }
 
   return issues;
@@ -2740,6 +2768,7 @@ function checkLanguage() {
     }
   } catch (error) {
     console.error('Ошибка проверки языка страницы:', error);
+    issues.push(createCheckFailure('Ошибка проверки языка страницы', error));
   }
 
   return issues;
@@ -2793,6 +2822,7 @@ function checkLanguageOfParts() {
     });
   } catch (error) {
     console.error('Ошибка проверки языка частей контента:', error);
+    issues.push(createCheckFailure('Ошибка проверки языка частей контента', error));
   }
 
   return issues;

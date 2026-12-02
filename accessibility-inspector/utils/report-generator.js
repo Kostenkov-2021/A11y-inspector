@@ -14,7 +14,7 @@ class ReportGenerator {
     try {
       switch (format) {
         case 'markdown':
-          return this.generateJSON(data);
+          return this.generateMarkdown(data);
         case 'json':
           return this.generateJSON(data);
         case 'html':
@@ -26,7 +26,7 @@ class ReportGenerator {
       }
     } catch (error) {
       console.error('Error generating report:', error);
-      return `Ошибка формирования отчёта в формате ${format}: ${error.message}`;
+      throw new Error(`Ошибка формирования отчёта в формате ${format}: ${error.message}`);
     }
   }
 
@@ -37,6 +37,34 @@ class ReportGenerator {
    */
   generateJSON(data) {
     return JSON.stringify(this.enrichWithGuideLinks(data), null, 2);
+  }
+
+  generateMarkdown(data) {
+    const text = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/([\\`*_[\]{}()#+.!|\-])/g, '\\$1');
+    const code = (value, language) => {
+      let fenceLength = 3;
+      for (const match of String(value).matchAll(/`+/g)) fenceLength = Math.max(fenceLength, match[0].length + 1);
+      const fence = '`'.repeat(fenceLength);
+      return fence + language + '\n' + String(value) + '\n' + fence;
+    };
+    const issues = data.issues || [];
+    const summary = data.summary || { total: issues.length, errors: issues.filter(issue => issue.type === 'error').length, warnings: issues.filter(issue => issue.type === 'warning').length };
+    const lines = ['# Отчёт о доступности сайта', '', `**Сайт:** ${text(data.url)}`, `**Время:** ${text(data.timestamp)}`, '',
+      `**Всего проблем:** ${text(summary.total)}`, `**Ошибок:** ${text(summary.errors)}`, `**Предупреждений:** ${text(summary.warnings)}`, ''];
+    if (typeof A11yReportCoverage !== 'undefined' && data.coverage) lines.push(code(A11yReportCoverage.describe(data.coverage), 'text'), '');
+    issues.forEach((issue, index) => {
+      lines.push(`## Проблема ${index + 1}`, '', `**Тип:** ${text(this.translateIssueType(issue.type))}`,
+        `**Категория:** ${text(this.translateCategory(issue.category))}`, `**Сообщение:** ${text(issue.message)}`);
+      if (issue.selector) lines.push(`**Селектор:** ${text(issue.selector)}`);
+      if (issue.element) {
+        lines.push('', code(issue.element, 'html'), '');
+      }
+      for (const [key, value] of Object.entries(issue.details || {})) lines.push(`**${text(this.translateDetailKey(key))}:** ${text(this.formatDetailValue(value, key))}`);
+      for (const link of this.getGuideLinks(issue)) lines.push(`- ${text(link.title)}: ${text(link.url)}`);
+      lines.push('');
+    });
+    return lines.join('\n');
   }
 
   enrichWithGuideLinks(data) {
@@ -111,7 +139,7 @@ class ReportGenerator {
     }
     .stat-number.total { color: #1a73e8; }
     .stat-number.errors { color: #d93025; }
-    .stat-number.warnings { color: #f9ab00; }
+    .stat-number.warnings { color: #8a4b00; }
     .issue { 
       margin: 15px 0; 
       padding: 15px; 
@@ -149,7 +177,7 @@ class ReportGenerator {
       font-size: 0.8em;
     }
     .error .issue-type { background: #d32f2f; color: white; }
-    .warning .issue-type { background: #ff9800; color: white; }
+    .warning .issue-type { background: #ff9800; color: #432500; }
     .details {
       margin-top: 10px;
       padding: 10px;
@@ -170,6 +198,9 @@ class ReportGenerator {
     }
     .guide-links a {
       color: #174ea6;
+      display: inline-block;
+      min-height: 24px;
+      line-height: 24px;
     }
     .selector {
       font-family: 'Consolas', 'Monaco', monospace;
@@ -216,15 +247,15 @@ class ReportGenerator {
         
         <div class="summary-stats">
           <div class="stat">
-            <span class="stat-number total">${summary.total}</span>
+            <span class="stat-number total">${this.escapeHtml(summary.total)}</span>
             <span>Всего проблем</span>
           </div>
           <div class="stat">
-            <span class="stat-number errors">${summary.errors}</span>
+            <span class="stat-number errors">${this.escapeHtml(summary.errors)}</span>
             <span>Ошибок</span>
           </div>
           <div class="stat">
-            <span class="stat-number warnings">${summary.warnings}</span>
+            <span class="stat-number warnings">${this.escapeHtml(summary.warnings)}</span>
             <span>Предупреждений</span>
           </div>
         </div>
@@ -248,7 +279,7 @@ class ReportGenerator {
    */
   generateIssueHTML(issue) {
     return `
-    <div class="issue ${issue.type}">
+    <div class="issue ${issue.type === 'error' ? 'error' : 'warning'}">
       <div class="issue-header">
         <div class="category">${this.escapeHtml(this.translateCategory(issue.category))}</div>
         <div class="issue-type">${this.escapeHtml(this.translateIssueType(issue.type).toUpperCase())}</div>
@@ -286,11 +317,11 @@ class ReportGenerator {
       <div class="details">
         <strong>Параметры контраста:</strong><br>
         ${details['Результат'] ? `<strong>Результат:</strong> ${this.escapeHtml(details['Результат'])}<br>` : ''}
-        <strong>Контраст:</strong> ${details.ratio}:1 (требуется: ${details.requiredRatio || 'н/д'}:1)<br>
-        ${details.fontSize ? `<strong>Размер шрифта:</strong> ${details.fontSize}` : ''}
-        ${details.fontWeight ? `<strong>Насыщенность шрифта:</strong> ${details.fontWeight}` : ''}
-        ${details.textColor ? `<strong>Цвет текста:</strong> ${details.textColor}` : ''}
-        ${details.backgroundColor ? `<strong>Цвет фона:</strong> ${details.backgroundColor}` : ''}
+        <strong>Контраст:</strong> ${this.escapeHtml(details.ratio)}:1 (требуется: ${this.escapeHtml(details.requiredRatio || 'н/д')}:1)<br>
+        ${details.fontSize ? `<strong>Размер шрифта:</strong> ${this.escapeHtml(details.fontSize)}` : ''}
+        ${details.fontWeight ? `<strong>Насыщенность шрифта:</strong> ${this.escapeHtml(details.fontWeight)}` : ''}
+        ${details.textColor ? `<strong>Цвет текста:</strong> ${this.escapeHtml(details.textColor)}` : ''}
+        ${details.backgroundColor ? `<strong>Цвет фона:</strong> ${this.escapeHtml(details.backgroundColor)}` : ''}
         ${details.suggestions ? this.generateSuggestionsHTML(details.suggestions) : ''}
       </div>`;
     }
@@ -321,8 +352,8 @@ class ReportGenerator {
     if (!suggestions || suggestions.improvement === 'error') return '';
     
     return `<br><strong>Рекомендации:</strong> ${suggestions.improvement === 'darken' ? 'Сделать текст темнее' : 'Сделать текст светлее'}<br>
-            <strong>Текущий цвет:</strong> ${suggestions.current} (${suggestions.currentRatio.toFixed(2)}:1)<br>
-            <strong>Предлагаемый цвет:</strong> ${suggestions.suggested} (${suggestions.suggestedRatio.toFixed(2)}:1)`;
+            <strong>Текущий цвет:</strong> ${this.escapeHtml(suggestions.current)} (${Number(suggestions.currentRatio).toFixed(2)}:1)<br>
+            <strong>Предлагаемый цвет:</strong> ${this.escapeHtml(suggestions.suggested)} (${Number(suggestions.suggestedRatio).toFixed(2)}:1)`;
   }
 
   /**
@@ -403,7 +434,11 @@ class ReportGenerator {
 
   getGuideLinks(issue) {
     const guide = typeof DokaGuideLinks !== 'undefined' ? DokaGuideLinks : null;
-    return guide && typeof guide.getLinks === 'function' ? guide.getLinks(issue) : [];
+    const links = Array.isArray(issue?.guideLinks) ? issue.guideLinks : guide && typeof guide.getLinks === 'function' ? guide.getLinks(issue) : [];
+    return links.filter(link => {
+      try { return typeof link.title === 'string' && ['http:', 'https:'].includes(new URL(link.url).protocol); }
+      catch { return false; }
+    });
   }
 
   translateIssueType(type) {

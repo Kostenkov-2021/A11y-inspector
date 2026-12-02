@@ -7,7 +7,11 @@ importScripts('utils/scenario-runner.js', 'utils/audit-results.js', 'utils/workf
 
 // Listen for messages from popup or content scripts
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  if (request.action === 'checkAccessibility') {
+  if (request?.action === 'checkAccessibility') {
+    if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('popup/popup.html')) {
+      sendResponse({ error: 'Проверку можно запускать только из интерфейса расширения' });
+      return false;
+    }
     handleAccessibilityCheck(request.url, request.format, {
       scenarios: request.scenarios === true, profile: request.profile, level: request.level, workflow: request.workflow
     })
@@ -95,6 +99,7 @@ async function handleAccessibilityCheck(url, format, options = {}) {
     }
 
     const checkResult = results[0].result;
+    if (checkResult.error) throw new Error(checkResult.error);
     
     // Validate the result structure
     if (typeof checkResult === 'string' && checkResult.includes('Error:')) {
@@ -143,7 +148,7 @@ async function handleAccessibilityCheck(url, format, options = {}) {
         throw new Error('Вместо отчёта о доступности получен HTML. Возможно, URL недоступен.');
     }
 
-    return { report, format };
+    return { report, format, data: checkResult };
 
 
   } catch (error) {
@@ -168,29 +173,32 @@ async function handleAccessibilityCheck(url, format, options = {}) {
  */
 function waitForTabLoad(tabId) {
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
+    let settled = false;
+    const finish = error => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
       chrome.tabs.onUpdated.removeListener(listener);
-      reject(new Error('Время загрузки страницы истекло (30 секунд)'));
-    }, 30000);
+      chrome.tabs.onRemoved?.removeListener(removed);
+      if (error) reject(error); else resolve();
+    };
+    const timeout = setTimeout(() => finish(new Error('Время загрузки страницы истекло (30 секунд)')), 30000);
+    const removed = removedId => { if (removedId === tabId) finish(new Error('Вкладка проверки закрыта')); };
 
     function listener(updatedTabId, info) {
       if (updatedTabId === tabId && info.status === 'complete') {
-        clearTimeout(timeout);
-        chrome.tabs.onUpdated.removeListener(listener);
-        console.log('Вкладка полностью загружена');
-        resolve();
+        finish();
       }
     }
 
     chrome.tabs.onUpdated.addListener(listener);
+    chrome.tabs.onRemoved?.addListener(removed);
 
     // Check if tab is already loaded
     chrome.tabs.get(tabId, (tab) => {
-      if (tab.status === 'complete') {
-        clearTimeout(timeout);
-        chrome.tabs.onUpdated.removeListener(listener);
-        resolve();
-      }
+      const error = chrome.runtime.lastError;
+      if (error || !tab) finish(new Error(error?.message || 'Вкладка проверки недоступна'));
+      else if (tab.status === 'complete') finish();
     });
   });
 }
@@ -201,14 +209,22 @@ function waitForTabLoad(tabId) {
  */
 function waitForContentScript(tabId) {
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      reject(new Error('Сценарий страницы не загрузился (10 секунд)'));
-    }, 10000);
+    let settled = false;
+    let retry;
+    const finish = error => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      clearTimeout(retry);
+      if (error) reject(error); else resolve();
+    };
+    const timeout = setTimeout(() => finish(new Error('Сценарий страницы не загрузился (10 секунд)')), 10000);
 
     let attempts = 0;
     const maxAttempts = 50;
 
     const checkScript = async () => {
+      if (settled) return;
       attempts++;
       try {
         const results = await chrome.scripting.executeScript({
@@ -224,30 +240,28 @@ function waitForContentScript(tabId) {
           }
         });
 
-        const dependencies = results[0].result;
-        if (dependencies.hasRunA11yChecks && 
+        if (settled) return;
+        const dependencies = results[0]?.result;
+        if (dependencies?.hasRunA11yChecks &&
             dependencies.hasColorUtils && 
             dependencies.hasA11yRules &&
             dependencies.hasReportGenerator &&
             dependencies.isReady) {
-          clearTimeout(timeout);
-          console.log('Все сценарии страницы успешно загружены');
-          resolve();
+          finish();
         } else {
           console.log('Ожидание зависимостей:', dependencies);
           if (attempts >= maxAttempts) {
-            clearTimeout(timeout);
-            reject(new Error(`Зависимости сценария страницы не загрузились после максимального числа попыток. Статус: ${JSON.stringify(dependencies)}`));
+            finish(new Error(`Зависимости сценария страницы не загрузились после максимального числа попыток. Статус: ${JSON.stringify(dependencies)}`));
           } else {
-            setTimeout(checkScript, 200);
+            retry = setTimeout(checkScript, 200);
           }
         }
       } catch (error) {
+        if (settled) return;
         if (attempts >= maxAttempts) {
-          clearTimeout(timeout);
-          reject(new Error(`Не удалось проверить сценарий страницы: ${error.message}`));
+          finish(new Error(`Не удалось проверить сценарий страницы: ${error.message}`));
         } else {
-          setTimeout(checkScript, 200);
+          retry = setTimeout(checkScript, 200);
         }
       }
     };
@@ -291,7 +305,7 @@ function generateReportInContentScript(data, format) {
     return generator.generate(data, format);
   } catch (error) {
     console.error('Ошибка формирования отчёта в сценарии страницы:', error);
-    return `Ошибка формирования отчёта: ${error.message}`;
+    throw new Error(`Ошибка формирования отчёта: ${error.message}`);
   }
 }
 

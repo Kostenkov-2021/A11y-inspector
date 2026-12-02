@@ -7,6 +7,7 @@ const ReportGenerator = require('../accessibility-inspector/utils/report-generat
 function createBackground(options = {}) {
   const calls = [];
   let closed = false;
+  let messageListener;
   const context = {
     URL, setTimeout, clearTimeout,
     console: { log() {}, warn() {}, error() {} },
@@ -19,7 +20,8 @@ function createBackground(options = {}) {
       summary: { total: 1, errors: 1, warnings: 0 }
     }),
     chrome: {
-      runtime: { onMessage: { addListener() {} } },
+      runtime: { id: 'test-extension', getURL: file => 'chrome-extension://test-extension/' + file,
+        onMessage: { addListener: listener => { messageListener = listener; } } },
       tabs: {
         create: async () => ({ id: 1 }),
         get: (id, callback) => callback({ status: 'complete' }),
@@ -43,8 +45,67 @@ function createBackground(options = {}) {
   vm.createContext(context);
   context.importScripts = (...files) => files.forEach(file => vm.runInContext(fs.readFileSync(require.resolve('../accessibility-inspector/' + file), 'utf8'), context));
   vm.runInContext(fs.readFileSync(require.resolve('../accessibility-inspector/background.js'), 'utf8'), context);
-  return { context, calls, isClosed: () => closed };
+  return { context, calls, isClosed: () => closed, message: (...args) => messageListener(...args) };
 }
+
+test('audit and report-generation failures reject instead of becoming successful empty reports', async () => {
+  for (const phase of ['audit', 'report']) {
+    const background = createBackground();
+    if (phase === 'audit') background.context.runA11yChecks = async () => { throw new Error('Audit failed'); };
+    else background.context.ReportGenerator = class { generate() { throw new Error('Report failed'); } };
+    await assert.rejects(background.context.handleAccessibilityCheck('https://a11y.test', 'json'), /Audit failed|Report failed/);
+    assert.equal(background.isClosed(), true);
+  }
+});
+
+test('runtime requests cannot start audits from content scripts or another extension', async () => {
+  const background = createBackground();
+  for (const sender of [
+    { id: 'test-extension', url: 'https://a11y.test/', tab: { id: 2 } },
+    { id: 'another-extension', url: 'chrome-extension://test-extension/popup/popup.html' }, {}
+  ]) {
+    let response;
+    assert.equal(background.message({ action: 'checkAccessibility', url: 'https://a11y.test', format: 'json' }, sender, result => { response = result; }), false);
+    assert.match(response.error, /только из интерфейса/);
+  }
+  assert.equal(background.calls.length, 0);
+  assert.doesNotThrow(() => background.message(null, {}, () => {}));
+  const response = await new Promise(resolve => {
+    assert.equal(background.message({ action: 'checkAccessibility', url: 'https://a11y.test', format: 'json' },
+      { id: 'test-extension', url: 'chrome-extension://test-extension/popup/popup.html' }, resolve), true);
+  });
+  assert.ok(response.data.issues.length);
+});
+
+test('tab lookup failures reject promptly and remove tab listeners', async () => {
+  const background = createBackground();
+  const listeners = new Set();
+  background.context.chrome.tabs.onUpdated = { addListener: listener => listeners.add(listener), removeListener: listener => listeners.delete(listener) };
+  background.context.chrome.tabs.get = (id, callback) => {
+    background.context.chrome.runtime.lastError = { message: 'No tab' };
+    callback(undefined);
+    delete background.context.chrome.runtime.lastError;
+  };
+  await assert.rejects(background.context.waitForTabLoad(1), /No tab/);
+  assert.equal(listeners.size, 0);
+});
+
+test('content readiness timeout cancels retries even when an injection resolves later', async () => {
+  const background = createBackground();
+  const timers = new Map();
+  let nextId = 0;
+  let completeInjection;
+  background.context.setTimeout = (callback, ms) => { timers.set(++nextId, { callback, ms }); return nextId; };
+  background.context.clearTimeout = id => timers.delete(id);
+  background.context.chrome.scripting.executeScript = () => new Promise(resolve => { completeInjection = resolve; });
+  const readiness = background.context.waitForContentScript(1);
+  const rejected = assert.rejects(readiness, /10 секунд/);
+  [...timers.values()].find(timer => timer.ms === 10000).callback();
+  await rejected;
+  completeInjection([{ result: { isReady: false } }]);
+  await Promise.resolve();
+  assert.equal(timers.size, 0);
+});
 
 test('background awaits the audit and accepts full HTML snapshots in JSON reports', async () => {
   const background = createBackground();

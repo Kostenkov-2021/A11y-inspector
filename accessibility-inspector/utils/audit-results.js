@@ -7,11 +7,16 @@
     gost2019: ['ГОСТ Р 52872-2019']
   };
   const WCAG22_ONLY = new Set(['2.4.11', '2.4.12', '2.4.13', '2.5.7', '2.5.8', '3.2.6', '3.3.7', '3.3.8', '3.3.9']);
-  const AAA = new Set(['1.4.6', '2.4.12', '2.4.13', '3.3.9']);
+  const AAA = new Set([
+    '1.2.6', '1.2.7', '1.2.8', '1.2.9', '1.3.6', '1.4.6', '1.4.7', '1.4.8', '1.4.9',
+    '2.1.3', '2.2.3', '2.2.4', '2.2.5', '2.2.6', '2.3.2', '2.3.3',
+    '2.4.8', '2.4.9', '2.4.10', '2.4.12', '2.4.13', '2.5.5', '2.5.6',
+    '3.1.3', '3.1.4', '3.1.5', '3.1.6', '3.2.5', '3.3.5', '3.3.6', '3.3.9'
+  ]);
   const CATEGORY_CRITERIA = { contrast: '1.4.3', images: '1.1.1', 'non-text-contrast': '1.4.11', 'text-spacing': '1.4.12', 'language-parts': '3.1.2', language: '3.1.1' };
 
   function normalize(report, options = {}) {
-    const profile = Object.hasOwn(PROFILES, options.profile) ? options.profile : (report.profile || 'combined');
+    const profile = [options.profile, report.profile].find(value => Object.hasOwn(PROFILES, value)) || 'combined';
     const selected = PROFILES[profile] || PROFILES.combined;
     const level = (options.level || report.level) === 'AAA' ? 'AAA' : 'AA';
     const excluded = [...(report.coverage?.excluded || [])];
@@ -19,7 +24,7 @@
     const issues = [];
     for (const original of report.issues || []) {
       const details = { ...(original.details || {}) };
-      const criterion = details.criterion || CATEGORY_CRITERIA[original.category] || null;
+      let criterion = details.criterion || details['Критерии WCAG']?.[0] || details['Критерии ГОСТ']?.[0] || CATEGORY_CRITERIA[original.category] || null;
       if (original.assessment === 'manual') {
         notTested.push({ criterion, outcome: 'not-tested', reason: 'Только ручная проверка; автоматическое наблюдение отсутствует' });
         continue;
@@ -30,12 +35,14 @@
       }
       let criteria = [...new Set([...(details['Критерии WCAG'] || []), ...(details['Критерии ГОСТ'] || []), ...(criterion ? [criterion] : [])])];
       if (level === 'AA') criteria = criteria.filter(item => !AAA.has(item));
+      criteria = criteria.filter(item => selected.some(standard => standard === 'WCAG 2.2' ? item !== '4.1.1' : !WCAG22_ONLY.has(item)));
       const standards = criterion ? selected.filter(standard =>
         standard === 'WCAG 2.2' ? criteria.some(item => item !== '4.1.1') : criteria.some(item => !WCAG22_ONLY.has(item))) : [];
       if (criterion && (!criteria.length || !standards.length)) {
         if (!excluded.some(item => item.criterion === criterion)) excluded.push({ criterion, outcome: 'not-tested', reason: 'Вне выбранного профиля' });
         continue;
       }
+      if (criterion && !criteria.includes(criterion)) criterion = criteria[0];
       const outcome = original.outcome === 'violation' ? 'violation' : 'incomplete';
       const assessment = original.category === 'system' ? 'diagnostic' : outcome === 'violation' ? 'automatic' : 'assisted';
       details.criterion = criterion;

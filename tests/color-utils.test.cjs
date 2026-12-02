@@ -2,6 +2,15 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const ColorUtils = require('../accessibility-inspector/utils/color-utils.js');
 
+test('readable black or white text maximizes contrast including mid-tone backgrounds', () => {
+  for (const background of ['#808080', '#777777', '#000000', '#FFFFFF', '#0070AA', '#DD8822']) {
+    const selected = ColorUtils.getReadableTextColor(background);
+    const ratio = ColorUtils.calculateContrastRatio(selected, background);
+    assert.ok(ratio >= 4.5, background);
+    assert.equal(ratio, Math.max(ColorUtils.calculateContrastRatio('#000000', background), ColorUtils.calculateContrastRatio('#FFFFFF', background)));
+  }
+});
+
 test('contrast recommendations meet the requested ratio after RGB serialization', () => {
   const cases = [
     ['#888888', '#FFFFFF', 4.5, 'darken'],
